@@ -28,9 +28,15 @@ from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Dict, Iterable, List, Optional, Tuple
 
 import pandas as pd
-from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font, PatternFill
-from openpyxl.utils import get_column_letter
+try:  # openpyxl is only needed for the Excel download; the app still runs without it.
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    OPENPYXL_ERROR = ""
+except ImportError as _e:  # pragma: no cover
+    Workbook = Alignment = Font = PatternFill = get_column_letter = None
+    OPENPYXL_ERROR = (f"The Excel library (openpyxl) is not installed ({_e}). Add 'openpyxl' to requirements.txt "
+                      "next to app.py, then reboot the app from 'Manage app'.")
 
 try:  # Streamlit is only needed for the UI; the pure functions run without it.
     import streamlit as st
@@ -1559,9 +1565,9 @@ def check_detail_frame(rep: AnnualReport) -> pd.DataFrame:
 
 MONEY_FMT = '"$"#,##0.00;[Red]-"$"#,##0.00'
 WHOLE_FMT = '"$"#,##0;[Red]-"$"#,##0'
-HEADER_FILL = PatternFill("solid", fgColor="1F3864")
-TITLE_FONT = Font(bold=True, size=13)
-HEADER_FONT = Font(bold=True, color="FFFFFF")
+HEADER_FILL = PatternFill("solid", fgColor="1F3864") if PatternFill else None
+TITLE_FONT = Font(bold=True, size=13) if Font else None
+HEADER_FONT = Font(bold=True, color="FFFFFF") if Font else None
 
 
 def _write_table(ws, df: pd.DataFrame, start_row: int, title: Optional[str] = None,
@@ -1600,6 +1606,8 @@ def _apply_widths(ws, widths: Dict[int, int]):
 
 
 def build_excel(rep: AnnualReport) -> bytes:
+    if OPENPYXL_ERROR:
+        raise RuntimeError(OPENPYXL_ERROR)
     wb = Workbook()
     money = lambda df: [c for c in df.columns if c in ("Amount", "Deposits", "Withdrawals", "Net", "Line 6b gross",
                                                        "Contribution portion moved to line 1", "Remaining on line 6b",
@@ -1759,6 +1767,8 @@ def _money_input(label, key, help=None, value=0.0):
 def main():
     st.set_page_config(page_title=APP_NAME, layout="wide")
     check_password()
+    if OPENPYXL_ERROR:
+        st.warning(OPENPYXL_ERROR + " Everything except the Excel download works in the meantime.")
 
     st.title(APP_NAME)
     st.write(
@@ -1999,9 +2009,12 @@ def main():
     st.header("Step 4 — Download")
     c1, c2, c3 = st.columns(3)
     with c1:
-        st.download_button("Excel workbook (.xlsx)", data=build_excel(rep),
-                           file_name=f"FAOA_Form_990-EZ_{tax_year}.xlsx",
-                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+        if OPENPYXL_ERROR:
+            st.error(OPENPYXL_ERROR)
+        else:
+            st.download_button("Excel workbook (.xlsx)", data=build_excel(rep),
+                               file_name=f"FAOA_Form_990-EZ_{tax_year}.xlsx",
+                               mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
     with c2:
         st.download_button("Text report (.txt)", data=build_text_report(rep).encode("utf-8"),
                            file_name=f"FAOA_Form_990-EZ_Annual_Report_{tax_year}.txt", mime="text/plain")
